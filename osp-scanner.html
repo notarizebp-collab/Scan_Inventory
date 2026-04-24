@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>OSP · Inventory Scanner</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;600;800&display=swap');
+
+  :root {
+    --nasa-blue: #0B3D91;
+    --nasa-blue-dark: #072558;
+    --nasa-red: #FC3D21;
+    --nasa-amber: #FFB81C;
+    --paper: #FFFFFF;
+    --ink: #111418;
+    --rule: #D7DCE5;
+    --muted: #5B6476;
+    --go: #00A651;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: 'Inter', system-ui, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    height: 100%;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* --- Header strip (NASA blue) --- */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  header {
+    background: var(--nasa-blue);
+    color: #fff;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-bottom: 3px solid var(--nasa-red);
+    flex-shrink: 0;
+  }
+
+  .meatball {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--nasa-blue-dark);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .meatball::before {
+    content: "";
+    position: absolute;
+    left: 4px; right: 4px; top: 14px;
+    height: 5px;
+    background: var(--nasa-red);
+    border-radius: 3px;
+    transform: rotate(-20deg);
+    transform-origin: center;
+  }
+
+  header h1 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    line-height: 1.2;
+  }
+  header h1 span {
+    display: block;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 2px;
+    opacity: 0.8;
+  }
+
+  .conn {
+    margin-left: auto;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--nasa-amber);
+    box-shadow: 0 0 6px rgba(255,184,28,0.6);
+  }
+  .dot.ok { background: var(--go); box-shadow: 0 0 6px rgba(0,166,81,0.6); }
+  .dot.err { background: var(--nasa-red); box-shadow: 0 0 6px rgba(252,61,33,0.6); }
+
+  /* --- Tab bar --- */
+  nav.tabs {
+    display: flex;
+    background: #F5F6F8;
+    border-bottom: 1px solid var(--rule);
+    flex-shrink: 0;
+  }
+  nav.tabs button {
+    flex: 1;
+    background: none;
+    border: none;
+    padding: 12px 8px;
+    font-family: 'Inter', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 3px solid transparent;
+  }
+  nav.tabs button.active {
+    color: var(--nasa-blue);
+    border-bottom-color: var(--nasa-red);
+    background: #fff;
+  }
+
+  /* --- Main viewport --- */
+  main {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    background: #000;
+  }
+
+  .view {
+    position: absolute;
+    inset: 0;
+    display: none;
+    overflow-y: auto;
+    background: var(--paper);
+  }
+  .view.active { display: block; }
+
+  /* --- Scanner view --- */
+  #view-scan {
+    background: #000;
+  }
+
+  #scanner-container {
+    position: absolute;
+    inset: 0;
+    background: #000;
+  }
+  #scanner-container video,
+  #scanner-container canvas {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .reticle {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 80%;
+    max-width: 320px;
+    aspect-ratio: 16/9;
+    border: 2px solid var(--nasa-red);
+    pointer-events: none;
+  }
+  .reticle::before, .reticle::after,
+  .reticle > span::before, .reticle > span::after {
+    content: "";
+    position: absolute;
+    width: 24px; height: 24px;
+    border-color: #fff;
+    border-style: solid;
+    border-width: 0;
+  }
+  .reticle::before       { top: -3px; left: -3px; border-top-width: 4px; border-left-width: 4px; }
+  .reticle::after        { top: -3px; right: -3px; border-top-width: 4px; border-right-width: 4px; }
+  .reticle > span::before{ bottom: -3px; left: -3px; border-bottom-width: 4px; border-left-width: 4px; }
+  .reticle > span::after { bottom: -3px; right: -3px; border-bottom-width: 4px; border-right-width: 4px; }
+
+  .scanline {
+    position: absolute;
+    left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--nasa-red), transparent);
+    animation: scan 2s linear infinite;
+    box-shadow: 0 0 12px rgba(252,61,33,0.8);
+  }
+  @keyframes scan {
+    0%   { top: 0; }
+    50%  { top: 100%; }
+    100% { top: 0; }
+  }
+
+  .scan-hint {
+    position: absolute;
+    bottom: 24px;
+    left: 0; right: 0;
+    text-align: center;
+    color: #fff;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+  }
+
+  .scan-mode-pill {
+    position: absolute;
+    top: 12px; left: 12px;
+    background: rgba(11,61,145,0.9);
+    color: #fff;
+    padding: 4px 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    border: 1px solid var(--nasa-red);
+    backdrop-filter: blur(4px);
+  }
+
+  /* --- Scan result card --- */
+  #scan-result {
+    position: absolute;
+    bottom: 20px;
+    left: 12px; right: 12px;
+    background: var(--paper);
+    border: 2px solid var(--nasa-blue);
+    border-radius: 4px;
+    padding: 14px;
+    display: none;
+    max-height: 60vh;
+    overflow-y: auto;
+    box-shadow: 0 6px 24px rgba(0,0,0,0.4);
+  }
+  #scan-result.active { display: block; }
+
+  .result-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 2px solid var(--rule);
+    padding-bottom: 6px;
+    margin-bottom: 10px;
+  }
+  .result-head .tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 1.5px;
+    color: var(--nasa-red);
+    font-weight: 700;
+  }
+  .result-head .id {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--nasa-blue);
+  }
+
+  .result-name {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--nasa-blue);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    line-height: 1.15;
+    margin: 4px 0 8px;
+  }
+
+  .result-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+  }
+  .result-row .k {
+    color: var(--muted);
+    letter-spacing: 1px;
+  }
+  .result-row .v {
+    color: var(--ink);
+    font-weight: 700;
+  }
+
+  .btn-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .btn {
+    padding: 14px 8px;
+    font-family: 'Inter', sans-serif;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    border: 2px solid;
+    background: #fff;
+    cursor: pointer;
+    border-radius: 2px;
+  }
+  .btn-in   { border-color: var(--go); color: var(--go); }
+  .btn-in:active   { background: var(--go); color: #fff; }
+  .btn-out  { border-color: var(--nasa-red); color: var(--nasa-red); }
+  .btn-out:active  { background: var(--nasa-red); color: #fff; }
+  .btn-primary { background: var(--nasa-blue); color: #fff; border-color: var(--nasa-blue); width: 100%; }
+  .btn-ghost { background: transparent; border-color: var(--rule); color: var(--muted); }
+
+  /* --- Inventory view --- */
+  #view-inventory { padding: 0; background: var(--paper); }
+
+  .stat-bar {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--rule);
+    margin-bottom: 1px;
+  }
+  .stat {
+    background: var(--paper);
+    padding: 12px 8px;
+    text-align: center;
+  }
+  .stat .n {
+    display: block;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--nasa-blue);
+    line-height: 1;
+  }
+  .stat .l {
+    display: block;
+    font-family: 'Inter', sans-serif;
+    font-size: 9px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 4px;
+  }
+
+  .section-hdr {
+    background: var(--nasa-blue);
+    color: #fff;
+    padding: 6px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+  }
+  .section-hdr .count {
+    font-weight: 700;
+    color: var(--nasa-amber);
+  }
+
+  .item {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .item .cat-strip {
+    width: 4px;
+    align-self: stretch;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+  .item .info {
+    flex: 1;
+    min-width: 0;
+  }
+  .item .name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink);
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .item .sub {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: 0.5px;
+  }
+  .item .qty {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--nasa-blue);
+    min-width: 36px;
+    text-align: right;
+  }
+  .item .qty.zero { color: var(--nasa-red); }
+
+  .empty {
+    padding: 40px 20px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  /* --- Tools view --- */
+  #view-tools { padding: 14px; }
+  .tool-group {
+    margin-bottom: 20px;
+  }
+  .tool-group h2 {
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--nasa-blue);
+    margin: 0 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 2px solid var(--nasa-red);
+  }
+  .tool-group .btn { margin-bottom: 6px; display: block; width: 100%; }
+
+  textarea.json {
+    width: 100%;
+    min-height: 120px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    border: 1px solid var(--rule);
+    padding: 8px;
+    background: #F5F6F8;
+  }
+
+  /* --- Toast --- */
+  #toast {
+    position: fixed;
+    bottom: 80px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: var(--nasa-blue);
+    color: #fff;
+    padding: 10px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    border-left: 4px solid var(--nasa-red);
+    opacity: 0;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 100;
+    pointer-events: none;
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  #toast.ok { border-left-color: var(--go); }
+  #toast.err { border-left-color: var(--nasa-red); background: #2a0a0a; }
+
+  /* --- Category strip colors --- */
+  .cat-I    { background: #0B3D91; }
+  .cat-II   { background: #1E5FA8; }
+  .cat-IIIa { background: #00557A; }
+  .cat-IIIb { background: #1F7A8C; }
+  .cat-IV   { background: #FC3D21; }
+  .cat-IV-T { background: #FFB81C; }
+  .cat-unknown { background: #999; }
+
+  details {
+    margin-top: 10px;
+    border: 1px solid var(--rule);
+    padding: 8px 12px;
+    border-radius: 2px;
+  }
+  details summary {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    color: var(--nasa-blue);
+  }
+  details p {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 8px 0 4px;
+  }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <header>
+    <div class="meatball"></div>
+    <h1>OSP INVENTORY
+      <span>RATION AUDIT SYSTEM · v0.1</span>
+    </h1>
+    <div class="conn">
+      <span id="conn-dot" class="dot"></span>
+      <span id="conn-label">STANDBY</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-view="scan">SCAN</button>
+    <button class="tab-btn" data-view="inventory">PANTRY</button>
+    <button class="tab-btn" data-view="tools">TOOLS</button>
+  </nav>
+
+  <main>
+
+    <!-- ============ SCAN VIEW ============ -->
+    <section id="view-scan" class="view active">
+      <div id="scanner-container"></div>
+      <div class="reticle"><span></span><div class="scanline"></div></div>
+      <div class="scan-mode-pill" id="scan-mode">INITIALIZING</div>
+      <div class="scan-hint" id="scan-hint">POINT CAMERA AT BARCODE</div>
+
+      <div id="scan-result">
+        <div class="result-head">
+          <span class="tag" id="res-cat">SCANNED</span>
+          <span class="id" id="res-id">—</span>
+        </div>
+        <div class="result-name" id="res-name">UNKNOWN RATION</div>
+        <div id="res-rows"></div>
+        <div class="btn-row">
+          <button class="btn btn-in"  id="btn-in">+ STOCK IN</button>
+          <button class="btn btn-out" id="btn-out">− STOCK OUT</button>
+        </div>
+        <button class="btn btn-ghost" id="btn-dismiss" style="width:100%; margin-top:8px;">DISMISS</button>
+      </div>
+    </section>
+
+    <!-- ============ INVENTORY VIEW ============ -->
+    <section id="view-inventory" class="view">
+      <div class="stat-bar">
+        <div class="stat"><span class="n" id="stat-total">0</span><span class="l">Pouches</span></div>
+        <div class="stat"><span class="n" id="stat-types">0</span><span class="l">Types</span></div>
+        <div class="stat"><span class="n" id="stat-scans">0</span><span class="l">Scans</span></div>
+      </div>
+      <div id="inv-list"></div>
+    </section>
+
+    <!-- ============ TOOLS VIEW ============ -->
+    <section id="view-tools" class="view">
+
+      <div class="tool-group">
+        <h2>Camera</h2>
+        <button class="btn btn-primary" id="tool-flip">FLIP CAMERA</button>
+        <button class="btn btn-ghost" id="tool-restart">RESTART SCANNER</button>
+      </div>
+
+      <div class="tool-group">
+        <h2>Catalog</h2>
+        <p style="font-size:11px; color:var(--muted); margin:0 0 8px;">
+          Built-in definitions for the 16 rations in the master spec. New OSP-* codes scanned without a catalog entry are tracked as "UNKNOWN" until added.
+        </p>
+        <button class="btn btn-ghost" id="tool-view-catalog">VIEW CATALOG</button>
+      </div>
+
+      <div class="tool-group">
+        <h2>Data Export</h2>
+        <button class="btn btn-primary" id="tool-export">EXPORT INVENTORY JSON</button>
+        <textarea class="json" id="export-box" placeholder="Tap export to generate..." readonly></textarea>
+      </div>
+
+      <div class="tool-group">
+        <h2>Reset</h2>
+        <button class="btn btn-ghost" id="tool-reset-session" style="border-color:var(--nasa-red); color:var(--nasa-red);">RESET SCAN COUNT</button>
+        <button class="btn btn-ghost" id="tool-reset-all"     style="border-color:var(--nasa-red); color:var(--nasa-red);">CLEAR ALL INVENTORY</button>
+      </div>
+
+      <details>
+        <summary>How this works</summary>
+        <p>This tool uses your phone camera to read CODE128 barcodes on ration labels printed per the OSP Ration Label spec. The browser's native <code>BarcodeDetector</code> API is preferred when available (Chrome on Android, Safari 17+). Otherwise the app falls back to Quagga2, an open-source JavaScript barcode library loaded from a CDN.</p>
+        <p>All inventory is stored locally in your browser (localStorage). Nothing is sent to a server. This is a standalone test tool. Once the bridge server is built, a networked version will replace this.</p>
+        <p>To test: print a label from the master spec, scan. Good label = instant recognition. If no catalog entry exists for the ID, the scan is still recorded as "UNKNOWN" so you can verify the barcode itself is reading.</p>
+      </details>
+
+    </section>
+
+  </main>
+
+  <div id="toast"></div>
+
+</div>
+
+<!-- Quagga2 fallback (for iOS Safari < 17 and other browsers without BarcodeDetector) -->
+<script src="https://cdn.jsdelivr.net/npm/@ericblade/quagga2@1.8.4/dist/quagga.min.js"></script>
+
+<script>
+/* ============================================================
+   OSP Inventory Scanner — vanilla JS
+   ============================================================ */
+
+// ---------- Ration catalog (from master spec + addendum) ----------
+const CATALOG = {
+  // Class I — Standard
+  'OSP-GB-0001': {name:'CREW FUEL BAR',           cat:'I',    catLabel:'STANDARD',    real:'Oat & honey granola bar',  wt:'28g',   cal:120, type:'GB-01'},
+  'OSP-FR-0001': {name:'GRAVITY GUMMIES',         cat:'I',    catLabel:'STANDARD',    real:'Assorted fruit snacks',    wt:'22g',   cal:80,  type:'FR-01'},
+
+  // Class II — Preserved
+  'OSP-FS-0001': {name:'ZERO-G STRAWBERRIES',     cat:'II',   catLabel:'PRESERVED',   real:'Freeze-dried strawberries',wt:'15g',   cal:55,  type:'FS-01'},
+  'OSP-FS-0002': {name:'SOLAR MANGO RATION',      cat:'II',   catLabel:'PRESERVED',   real:'Dried mango strips',       wt:'20g',   cal:70,  type:'FS-02'},
+  'OSP-FS-0003': {name:'ORBITAL APPLE SLICES',    cat:'II',   catLabel:'PRESERVED',   real:'Freeze-dried apple',       wt:'15g',   cal:50,  type:'FS-03'},
+
+  // Class IIIa — Hydration
+  'OSP-HD-0001': {name:'ORBITAL ORANGE HYDRATION',cat:'IIIa', catLabel:'HYDRATION',   real:'Orange sports drink',      wt:'240mL', cal:60,  type:'HD-01'},
+  'OSP-HD-0002': {name:'EARTH APPLE JUICE',       cat:'IIIa', catLabel:'HYDRATION',   real:'100% apple juice',         wt:'240mL', cal:110, type:'HD-02'},
+  'OSP-HD-0003': {name:'HYPERBARIC FRUIT PUNCH',  cat:'IIIa', catLabel:'HYDRATION',   real:'Fruit juice blend',        wt:'475mL', cal:140, type:'HD-03'},
+  'OSP-HD-0004': {name:'RECLAIMED WATER RATION',  cat:'IIIa', catLabel:'HYDRATION',   real:'Purified water',           wt:'475mL', cal:0,   type:'HD-04'},
+
+  // Class IIIb — Soft Food
+  'OSP-SF-0001': {name:'ORBITAL FRUIT PUREE',     cat:'IIIb', catLabel:'SOFT FOOD',   real:'Apple-banana puree',       wt:'113g',  cal:70,  type:'SF-01'},
+  'OSP-SF-0002': {name:'MARS SURFACE SWEET POTATO',cat:'IIIb',catLabel:'SOFT FOOD',   real:'Sweet potato puree',       wt:'113g',  cal:65,  type:'SF-02'},
+  'OSP-SF-0003': {name:'BULK APPLESAUCE RATION',  cat:'IIIb', catLabel:'SOFT FOOD',   real:'Unsweetened applesauce',   wt:'226g',  cal:100, type:'SF-03'},
+  'OSP-SF-0004': {name:'CULTURED DAIRY RATION',   cat:'IIIb', catLabel:'SOFT FOOD',   real:'Vanilla yogurt',           wt:'170g',  cal:150, type:'SF-04'},
+
+  // Class IV — Emergency
+  'OSP-EM-0001': {name:'EMERGENCY CRUNCH CUBE',   cat:'IV',   catLabel:'EMERGENCY',   real:'Dense granola bite',       wt:'30g',   cal:150, type:'EM-01'},
+
+  // Class IV-T — Treat
+  'OSP-TR-0001': {name:"COMMANDER'S CHOICE",      cat:'IV-T', catLabel:'TREAT',       real:'Small candy / chocolate',  wt:'10g',   cal:50,  type:'TR-01'},
+};
+
+// ---------- State ----------
+const STORAGE_KEY = 'osp-inventory-v1';
+const state = loadState();
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (e) {}
+  return { items: {}, scanCount: 0 };
+}
+function saveState() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+// ---------- DOM helpers ----------
+const $ = id => document.getElementById(id);
+
+function toast(msg, type) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'show' + (type ? ' ' + type : '');
+  clearTimeout(toast._tid);
+  toast._tid = setTimeout(() => { t.className = ''; }, 2200);
+}
+
+function setConn(state, label) {
+  const d = $('conn-dot'), l = $('conn-label');
+  d.className = 'dot' + (state === 'ok' ? ' ok' : state === 'err' ? ' err' : '');
+  l.textContent = label;
+}
+
+// ---------- Tab switching ----------
+document.querySelectorAll('.tab-btn').forEach(b => {
+  b.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('.view').forEach(x => x.classList.remove('active'));
+    b.classList.add('active');
+    $('view-' + b.dataset.view).classList.add('active');
+    if (b.dataset.view === 'inventory') renderInventory();
+  });
+});
+
+// ---------- Scanner ----------
+let useNative = 'BarcodeDetector' in window;
+let detector = null;
+let videoEl = null;
+let stream = null;
+let scanning = false;
+let lastScanned = null;
+let lastScanAt = 0;
+let facingMode = 'environment';
+let quaggaRunning = false;
+
+async function startScanner() {
+  setConn('', 'STARTING CAMERA');
+  $('scan-mode').textContent = useNative ? 'NATIVE' : 'QUAGGA';
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false
+    });
+  } catch (e) {
+    setConn('err', 'CAMERA DENIED');
+    $('scan-hint').textContent = 'CAMERA PERMISSION REQUIRED';
+    toast('Camera permission denied', 'err');
+    return;
+  }
+
+  const container = $('scanner-container');
+  container.innerHTML = '';
+
+  videoEl = document.createElement('video');
+  videoEl.setAttribute('playsinline', 'true');
+  videoEl.setAttribute('muted', 'true');
+  videoEl.autoplay = true;
+  videoEl.muted = true;
+  videoEl.srcObject = stream;
+  container.appendChild(videoEl);
+  await videoEl.play();
+
+  if (useNative) {
+    detector = new BarcodeDetector({ formats: ['code_128', 'code_39', 'ean_13', 'qr_code'] });
+    scanning = true;
+    setConn('ok', 'SCANNING');
+    $('scan-hint').textContent = 'POINT CAMERA AT BARCODE';
+    detectLoop();
+  } else {
+    await startQuagga(container);
+  }
+}
+
+async function detectLoop() {
+  if (!scanning || !videoEl) return;
+  try {
+    const codes = await detector.detect(videoEl);
+    if (codes && codes.length) {
+      handleCode(codes[0].rawValue, codes[0].format);
+    }
+  } catch (e) { /* transient */ }
+  requestAnimationFrame(detectLoop);
+}
+
+function startQuagga(container) {
+  return new Promise((resolve) => {
+    Quagga.init({
+      inputStream: {
+        name: 'Live',
+        type: 'LiveStream',
+        target: container,
+        constraints: {
+          facingMode: facingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        }
+      },
+      locator: { patchSize: 'medium', halfSample: true },
+      numOfWorkers: navigator.hardwareConcurrency || 2,
+      decoder: {
+        readers: ['code_128_reader', 'code_39_reader', 'ean_reader']
+      },
+      locate: true
+    }, (err) => {
+      if (err) {
+        setConn('err', 'SCANNER FAILED');
+        toast('Scanner init failed', 'err');
+        return;
+      }
+      Quagga.start();
+      quaggaRunning = true;
+      setConn('ok', 'SCANNING');
+      $('scan-hint').textContent = 'POINT CAMERA AT BARCODE';
+      Quagga.onDetected(data => {
+        if (!data || !data.codeResult) return;
+        handleCode(data.codeResult.code, data.codeResult.format);
+      });
+      resolve();
+    });
+  });
+}
+
+function stopScanner() {
+  scanning = false;
+  if (quaggaRunning) { try { Quagga.stop(); } catch(e){} quaggaRunning = false; }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  const container = $('scanner-container');
+  container.innerHTML = '';
+}
+
+async function restartScanner() {
+  stopScanner();
+  await startScanner();
+}
+
+// ---------- Scan handling ----------
+function handleCode(code, format) {
+  const now = Date.now();
+  if (code === lastScanned && (now - lastScanAt) < 2500) return;
+  lastScanned = code;
+  lastScanAt = now;
+  state.scanCount++;
+  saveState();
+
+  // Chirp
+  beep(1200, 60);
+
+  showResult(code);
+}
+
+function showResult(code) {
+  const entry = CATALOG[code];
+  const box = $('scan-result');
+
+  if (entry) {
+    $('res-cat').textContent  = entry.catLabel + ' · CLASS ' + entry.cat;
+    $('res-id').textContent   = code;
+    $('res-name').textContent = entry.name;
+    $('res-rows').innerHTML = `
+      <div class="result-row"><span class="k">CONTENTS</span><span class="v">${escape(entry.real)}</span></div>
+      <div class="result-row"><span class="k">NET WT / VOL</span><span class="v">${escape(entry.wt)}</span></div>
+      <div class="result-row"><span class="k">CAL</span><span class="v">${entry.cal}</span></div>
+      <div class="result-row"><span class="k">TYPE</span><span class="v">${escape(entry.type)}</span></div>
+      <div class="result-row"><span class="k">ON HAND</span><span class="v">${getQty(code)}</span></div>`;
+  } else {
+    $('res-cat').textContent = 'UNRECOGNIZED';
+    $('res-id').textContent  = code || '—';
+    $('res-name').textContent = 'UNKNOWN RATION';
+    $('res-rows').innerHTML = `
+      <div class="result-row"><span class="k">CODE</span><span class="v">${escape(code)}</span></div>
+      <div class="result-row"><span class="k">STATUS</span><span class="v">NO CATALOG ENTRY</span></div>
+      <div class="result-row"><span class="k">ON HAND</span><span class="v">${getQty(code)}</span></div>
+      <div class="result-row"><span class="k">NOTE</span><span class="v" style="font-size:9px;">SCAN OK · CODE READ CORRECTLY</span></div>`;
+  }
+
+  box.classList.add('active');
+}
+
+function hideResult() {
+  $('scan-result').classList.remove('active');
+}
+
+function getQty(id) {
+  return state.items[id]?.qty || 0;
+}
+
+function adjustQty(id, delta) {
+  if (!state.items[id]) {
+    state.items[id] = { qty: 0, firstSeen: Date.now(), lastSeen: Date.now() };
+  }
+  state.items[id].qty = Math.max(0, state.items[id].qty + delta);
+  state.items[id].lastSeen = Date.now();
+  saveState();
+  showResult(id);  // refresh the result card
+  updateStats();
+  toast((delta > 0 ? '+ ' : '− ') + Math.abs(delta) + ' ' + id.split('-').pop(), delta > 0 ? 'ok' : '');
+}
+
+$('btn-in').addEventListener('click',  () => { adjustQty(lastScanned, +1); });
+$('btn-out').addEventListener('click', () => { adjustQty(lastScanned, -1); });
+$('btn-dismiss').addEventListener('click', hideResult);
+
+// ---------- Inventory rendering ----------
+function updateStats() {
+  let total = 0, types = 0;
+  Object.values(state.items).forEach(i => {
+    if (i.qty > 0) { total += i.qty; types++; }
+  });
+  $('stat-total').textContent = total;
+  $('stat-types').textContent = types;
+  $('stat-scans').textContent = state.scanCount;
+}
+
+function renderInventory() {
+  updateStats();
+  const list = $('inv-list');
+  list.innerHTML = '';
+
+  const groups = { 'I':[], 'II':[], 'IIIa':[], 'IIIb':[], 'IV':[], 'IV-T':[], 'unknown':[] };
+  Object.entries(state.items).forEach(([id, item]) => {
+    const entry = CATALOG[id];
+    const cat = entry ? entry.cat : 'unknown';
+    groups[cat].push({ id, item, entry });
+  });
+
+  const groupNames = {
+    'I':     'CLASS I · STANDARD',
+    'II':    'CLASS II · PRESERVED',
+    'IIIa':  'CLASS IIIa · HYDRATION',
+    'IIIb':  'CLASS IIIb · SOFT FOOD',
+    'IV':    'CLASS IV · EMERGENCY',
+    'IV-T':  'CLASS IV-T · TREATS',
+    'unknown': 'UNCATALOGED'
+  };
+
+  let rendered = 0;
+  Object.entries(groups).forEach(([cat, items]) => {
+    if (!items.length) return;
+    const hdr = document.createElement('div');
+    hdr.className = 'section-hdr';
+    const qSum = items.reduce((s, i) => s + i.item.qty, 0);
+    hdr.innerHTML = `<span>${groupNames[cat]}</span><span class="count">${qSum}</span>`;
+    list.appendChild(hdr);
+
+    items.sort((a, b) => (a.entry?.name || a.id).localeCompare(b.entry?.name || b.id));
+    items.forEach(({ id, item, entry }) => {
+      const row = document.createElement('div');
+      row.className = 'item';
+      row.innerHTML = `
+        <div class="cat-strip cat-${cat}"></div>
+        <div class="info">
+          <div class="name">${escape(entry?.name || 'UNKNOWN')}</div>
+          <div class="sub">${id} · ${escape(entry?.real || 'uncataloged')}</div>
+        </div>
+        <div class="qty ${item.qty === 0 ? 'zero' : ''}">${item.qty}</div>`;
+      list.appendChild(row);
+      rendered++;
+    });
+  });
+
+  if (!rendered) {
+    list.innerHTML = '<div class="empty">NO INVENTORY YET.<br>SCAN A RATION LABEL ON THE SCAN TAB.</div>';
+  }
+}
+
+// ---------- Tools ----------
+$('tool-flip').addEventListener('click', async () => {
+  facingMode = facingMode === 'environment' ? 'user' : 'environment';
+  await restartScanner();
+});
+$('tool-restart').addEventListener('click', restartScanner);
+
+$('tool-view-catalog').addEventListener('click', () => {
+  const lines = Object.entries(CATALOG).map(([id, e]) =>
+    `${id}  ${e.name}  (${e.catLabel})`
+  ).join('\n');
+  $('export-box').value = lines;
+});
+
+$('tool-export').addEventListener('click', () => {
+  const out = {
+    exportedAt: new Date().toISOString(),
+    scanCount: state.scanCount,
+    items: Object.entries(state.items).map(([id, v]) => ({
+      id, qty: v.qty,
+      firstSeen: new Date(v.firstSeen).toISOString(),
+      lastSeen: new Date(v.lastSeen).toISOString(),
+      name: CATALOG[id]?.name || 'UNKNOWN'
+    }))
+  };
+  $('export-box').value = JSON.stringify(out, null, 2);
+  toast('Export generated', 'ok');
+});
+
+$('tool-reset-session').addEventListener('click', () => {
+  if (!confirm('Reset scan count?')) return;
+  state.scanCount = 0; saveState(); updateStats(); toast('Scan count reset');
+});
+$('tool-reset-all').addEventListener('click', () => {
+  if (!confirm('Delete ALL inventory? Cannot be undone.')) return;
+  state.items = {}; state.scanCount = 0; saveState(); updateStats(); renderInventory();
+  toast('Inventory cleared', 'err');
+});
+
+// ---------- Audio feedback ----------
+let audioCtx = null;
+function beep(freq, ms) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = 'square'; o.frequency.value = freq; g.gain.value = 0.05;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(); setTimeout(() => o.stop(), ms);
+  } catch(e) {}
+}
+
+// ---------- Utility ----------
+function escape(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+}
+
+// ---------- Boot ----------
+(async () => {
+  updateStats();
+  await startScanner();
+})();
+
+</script>
+</body>
+</html>
